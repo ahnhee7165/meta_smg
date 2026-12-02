@@ -183,7 +183,8 @@ body{word-break:keep-all}
 </div>
 
 <script>
-const BRAND_ORDER = ['지포','맥인어색','레드렌서','오피넬','버프','날진','클린켄틴','피코크'];
+const LICENSE_KEYS = ['라이센스','라이선스','면도기','razor'];  // 지포 라이선스(면도기 등) 분리
+const BRAND_ORDER = ['지포','지포 라이선스','맥인어색','레드렌서','오피넬','버프','날진','클린켄틴','피코크'];
 const S = { rows:[], meta:{}, range:null, brand:'', cat:'', q:'', trendMetric:'spend', sort:{} };
 const nf = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:0});
 const n0 = v => (v==null||!isFinite(v)) ? '-' : nf.format(Math.round(v));
@@ -372,7 +373,7 @@ async function init(){
   try { const r = await fetch('data/gfa/products.json?v='+Date.now()); if (r.ok) d = await r.json(); } catch(e){}
   const P = d.products || {};
   S.meta = d.meta || {};
-  S.rows = (d.rows||[]).map(a=>{ const p=P[a[1]]||['','기타','']; return {date:a[0], pid:a[1], pname:p[0], lname:p[0].toLowerCase(), brand:p[1]||'기타', category:p[2], spend:a[2], impressions:a[3], clicks:a[4], purchases:a[5], purchase_value:a[6], add_to_cart:a[7]}; });
+  S.rows = (d.rows||[]).map(a=>{ const p=P[a[1]]||['','기타','']; return {date:a[0], pid:a[1], pname:p[0], lname:p[0].toLowerCase(), brand:((p[1]||'').includes('지포') && LICENSE_KEYS.some(k=>(p[0]||'').toLowerCase().includes(k))) ? '지포 라이선스' : (p[1]||'기타'), category:p[2], spend:a[2], impressions:a[3], clicks:a[4], purchases:a[5], purchase_value:a[6], add_to_cart:a[7]}; });
   document.getElementById('foot').innerHTML = S.meta.updated_at ? `네이버 GFA (보고서 파일)<br>반영 ${esc(S.meta.updated_at)}<br>데이터<br><span style="white-space:nowrap">${esc(S.meta.first_date||'')} ~ ${esc(S.meta.last_date||'')}</span><br>파일 ${(S.meta.files||[]).length}개 누적` : '';
   if (!S.rows.length) { document.getElementById('sub').textContent='아직 반영된 보고서가 없습니다 · data/gfa/raw 폴더에 GFA 상품 보고서 CSV를 올려 주세요'; document.querySelectorAll('main section, .filters, .range-label').forEach(el=>el.style.display='none'); return; }
   document.getElementById('sub').textContent = '구매·구매 매출은 GFA 구매완료 전환 기준 · 상품 보고서(일별) 누적';

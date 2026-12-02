@@ -56,7 +56,8 @@ CONV_DETAIL_MAX_DAYS = 45
 DEMO_MAX_DAYS = 7
 
 # 대시보드(naver.html)와 같은 규칙: 캠페인명 → 광고그룹명 순서로 브랜드 찾기
-BRANDS = ["지포", "맥인어색", "레드렌서", "오피넬", "버프", "날진", "클린켄틴", "피코크"]
+LICENSE_KEYS = ["라이센스", "라이선스", "면도기", "razor"]  # 지포 라이선스(면도기 등) 분리
+BRANDS = ["지포", "지포 라이선스", "맥인어색", "레드렌서", "오피넬", "버프", "날진", "클린켄틴", "피코크"]
 COMMON = "SMG 공통"
 
 PURCHASE_TYPES = {"purchase", "구매완료", "구매 완료"}
@@ -81,6 +82,9 @@ def parse_customers(raw):
 
 
 def brand_of(*names):
+    joined = " ".join(n or "" for n in names).lower()
+    if "지포" in joined and any(k in joined for k in LICENSE_KEYS):
+        return "지포 라이선스"
     for n in names:
         for b in BRANDS:
             if b in (n or ""):

@@ -215,12 +215,16 @@ body{word-break:keep-all}
 </div>
 
 <script>
-const BRANDS = ['지포','맥인어색','레드렌서','오피넬','버프','날진','클린켄틴','피코크'];
+// 지포 라이선스(면도기 등): 캠페인·광고그룹 이름에 아래 단어가 있으면 '지포'와 따로 집계 (메타 보고서와 같은 규칙)
+const LICENSE_KEYS = ['라이센스','라이선스','면도기','razor'];
+const BRANDS = ['지포','지포 라이선스','맥인어색','레드렌서','오피넬','버프','날진','클린켄틴','피코크'];
 const COMMON = 'SMG 공통';
 const TYPE_ORDER = ['쇼핑검색','파워링크','브랜드검색','플레이스','파워컨텐츠','카탈로그','기타'];
 const TYPE_LABEL = {SHOPPING:'쇼핑검색', WEB_SITE:'파워링크', BRAND_SEARCH:'브랜드검색', PLACE:'플레이스', POWER_CONTENTS:'파워컨텐츠', CATALOG:'카탈로그'};
 const S = { rows:[], hourly:[], region:[], demo:[], types:[], meta:{}, range:null, campaign:'', brand:'', type:'', trendMetric:'spend', sort:{} };
 function brandOf(r){
+  const all = `${r.campaign||''} ${r.adgroup||''}`.toLowerCase();
+  if (all.includes('지포') && LICENSE_KEYS.some(k=>all.includes(k))) return '지포 라이선스';
   for (const src of [r.campaign, r.adgroup]) { const b = BRANDS.find(x=>(src||'').includes(x)); if (b) return b; }
   return COMMON;
 }
