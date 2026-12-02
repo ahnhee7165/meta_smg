@@ -56,7 +56,7 @@ CONV_DETAIL_MAX_DAYS = 45
 DEMO_MAX_DAYS = 7
 
 # 대시보드(naver.html)와 같은 규칙: 캠페인명 → 광고그룹명 순서로 브랜드 찾기
-BRANDS = ["지포", "레드렌서", "오피넬", "버프", "날진", "클린켄틴", "피코크"]
+BRANDS = ["지포", "맥인어색", "레드렌서", "오피넬", "버프", "날진", "클린켄틴", "피코크"]
 COMMON = "SMG 공통"
 
 PURCHASE_TYPES = {"purchase", "구매완료", "구매 완료"}
