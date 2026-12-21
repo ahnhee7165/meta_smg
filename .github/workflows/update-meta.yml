@@ -2,7 +2,8 @@ name: 메타 데이터 업데이트
 
 on:
   schedule:
-    - cron: "47 20 * * *"   # 매일 05:47 KST
+    - cron: "7 17 * * *"    # 매일 02:07 KST
+    - cron: "47 20 * * *"   # 매일 05:47 KST (새벽에 못 받은 네이버 보고서 보충)
   workflow_dispatch:
     inputs:
       days:

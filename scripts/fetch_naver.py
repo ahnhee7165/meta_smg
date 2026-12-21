@@ -64,6 +64,12 @@ PURCHASE_TYPES = {"purchase", "구매완료", "구매 완료"}
 CART_TYPES = {"cart", "add_to_cart", "addtocart", "장바구니", "장바구니 담기"}
 
 DIAG = collections.defaultdict(dict)   # 보고서 형식 진단용 (meta.json에 기록)
+SKIPPED = set()                        # 이번에 받지 못한 보고서: (보고서 종류, 고객 ID, 날짜)
+
+PURCHASE_FIELDS = ["purchases", "purchase_value"]
+CONV_FIELDS = PURCHASE_FIELDS + ["add_to_cart", "add_to_cart_value", "other_conv"]
+DELIVERY_FIELDS = ["impressions", "clicks", "spend"]
+METRIC_FIELDS = CONV_FIELDS + DELIVERY_FIELDS + ["avg_rank", "total_conv", "total_conv_value"]
 
 
 def fail(msg):
@@ -181,6 +187,7 @@ def fetch_reports(cid, report_tp, days, workers=4):
         except Exception as e:  # noqa: BLE001
             print(f"  {report_tp} {day} 건너뜀: {e}")
             DIAG["skipped"].setdefault(report_tp, []).append(day)
+            SKIPPED.add((report_tp, cid, day))
             return day, None
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for day, rows in ex.map(one, days):
@@ -276,6 +283,7 @@ def collect_customer(cid, cname, days, type_totals):
     hourly = collections.defaultdict(collections.Counter)
     region = collections.defaultdict(collections.Counter)
     detail_days = days[-DETAIL_MAX_DAYS:]
+    SKIPPED.update(("AD_DETAIL", cid, d) for d in days[:-DETAIL_MAX_DAYS])
     for day, report in fetch_reports(cid, "AD_DETAIL", detail_days):
         for c in report:
             if len(c) < 14:
@@ -290,6 +298,7 @@ def collect_customer(cid, cname, days, type_totals):
 
     # 4) 시간대·지역 구매 (AD_CONVERSION_DETAIL: ..., Hours, Region, Media, PC/Mobile, Method, Type, Count, Sales)
     cdays = days[-CONV_DETAIL_MAX_DAYS:]
+    SKIPPED.update(("AD_CONVERSION_DETAIL", cid, d) for d in days[:-CONV_DETAIL_MAX_DAYS])
     for day, report in fetch_reports(cid, "AD_CONVERSION_DETAIL", cdays):
         for c in report:
             if len(c) < 15 or conv_kind(c[12]) != "purchase":
@@ -359,6 +368,52 @@ def collect_customer(cid, cname, days, type_totals):
     return rows, flatten(hourly, "hour"), flatten(region, "region"), demo
 
 
+def load(path, default):
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def carry_over(new_rows, old_rows, skipped, fields_by_report, key):
+    """받지 못한 보고서의 값은 0으로 덮지 않고, 이미 저장된 값을 그대로 유지."""
+    fields = collections.defaultdict(list)
+    for report, cid, day in skipped:
+        fields[(cid, day)] += fields_by_report.get(report, [])
+    index = {key(r): r for r in new_rows}
+    for old in old_rows:
+        keep = fields.get((old["customer_id"], old["date"]))
+        if not keep:
+            continue
+        row = index.get(key(old))
+        if row is None:
+            if not any(old.get(f) for f in keep):
+                continue
+            row = {k: (0 if k in METRIC_FIELDS else v) for k, v in old.items()}
+            index[key(old)] = row
+            new_rows.append(row)
+        for f in keep:
+            if f in old:
+                row[f] = old[f]
+
+
+def find_missing(prev_meta, old_rows, done, refetch):
+    """한 번도 구매 보고서를 받지 못한 날짜 {고객 ID: [날짜]}. 이 날의 구매 0은 실제 0이 아님."""
+    prev = prev_meta.get("missing_purchase_days")
+    if prev is None:   # 이 기능이 생기기 전 기록: 건너뛴 날이 0으로 저장돼 있음
+        skipped = (prev_meta.get("skipped_days") or {}).get("AD_CONVERSION") or []
+        prev = {c["id"]: skipped for c in prev_meta.get("customers", [])}
+    have = {(r["customer_id"], r["date"]) for r in old_rows}
+    missing = {(c, d) for c, ds in prev.items() for d in ds if c not in done or d not in refetch}
+    for report, cid, day in SKIPPED:
+        if report == "AD_CONVERSION" and cid in done and (day in prev.get(cid, []) or (cid, day) not in have):
+            missing.add((cid, day))
+    out = collections.defaultdict(list)
+    for cid, day in sorted(missing):
+        out[cid].append(day)
+    return dict(out)
+
+
 def merge(path, new_rows, done, refetch, today, sort_key, require=None):
     existing = []
     if os.path.exists(path):
@@ -400,6 +455,15 @@ def main():
 
     print("전환 유형별 합계:", dict(type_totals))
     p = lambda name: os.path.join(DATA_DIR, name)
+    old_rows = load(p("adgroups_daily.json"), [])
+    missing = find_missing(load(p("meta.json"), {}), old_rows, done, refetch)
+    skipped = {x for x in SKIPPED if x[1] in done}
+    carry_over(all_rows, old_rows, skipped, {"AD_CONVERSION": CONV_FIELDS},
+               lambda r: (r["customer_id"], r["date"], r["adgroup_id"]))
+    detail = {"AD_DETAIL": DELIVERY_FIELDS, "AD_CONVERSION_DETAIL": PURCHASE_FIELDS}
+    for name, new, dim in (("hourly.json", all_hour, "hour"), ("region.json", all_region, "region")):
+        carry_over(new, load(p(name), []), skipped, detail,
+                   lambda r, dim=dim: (r["customer_id"], r["date"], r["campaign_id"], r["brand"], r[dim]))
     rows = merge(p("adgroups_daily.json"), all_rows, done, refetch, tstr,
                  lambda r: (r["date"], r["customer_id"], r["campaign"], r["adgroup"]), require="purchases")
     merge(p("hourly.json"), all_hour, done, refetch, tstr, lambda r: (r["date"], r["campaign_id"], str(r["hour"])))
@@ -418,6 +482,7 @@ def main():
             "conversion_basis": "구매 완료 · 직접+간접 전환 (AD_CONVERSION)",
             "conversion_types_last_run": dict(type_totals),
             "skipped_days": DIAG.get("skipped", {}),
+            "missing_purchase_days": missing,
         }, f, ensure_ascii=False)
 
     print(f"저장 완료: {len(rows)}행 · 시간대 {len(all_hour)} · 지역 {len(all_region)} · 성별/연령 {len(all_demo)}")
